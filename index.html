@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RoboBug: Logic Explorer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            background: linear-gradient(135deg, #0f172a, #1e1b4b, #064e3b);
+            background-size: 300% 300%;
+            animation: gradientMove 12s ease infinite;
+            color: white;
+            margin: 0;
+            overflow-x: hidden;
+            touch-action: manipulation;
+            user-select: none;
+        }
+
+        @keyframes gradientMove {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* Frosted Glass Panels */
+        .glass {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* The Game Grid */
+        #grid-container {
+            position: relative;
+            width: 100%;
+            max-width: 360px;
+            aspect-ratio: 1;
+            background: rgba(16, 185, 129, 0.15);
+            border: 4px solid rgba(52, 211, 153, 0.4);
+            border-radius: 1.5rem;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.5), 0 10px 30px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        #grid-cells {
+            display: grid;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0; left: 0;
+        }
+
+        .grid-cell {
+            border: 1px dashed rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+        }
+
+        /* The Robot Bug */
+        #bug {
+            position: absolute;
+            top: 0; left: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.2rem;
+            transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+            z-index: 20;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4));
+        }
+
+        .bug-running {
+            animation: bugBounce 0.4s infinite alternate;
+        }
+
+        @keyframes bugBounce {
+            0% { margin-top: 0; }
+            100% { margin-top: -6px; }
+        }
+
+        .crash-shake {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-4px, 0, 0); }
+            20%, 80% { transform: translate3d(6px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-8px, 0, 0); }
+            40%, 60% { transform: translate3d(8px, 0, 0); }
+        }
+
+        /* Code Blocks & Controls */
+        .code-block {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            font-weight: 900;
+            color: white;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.2);
+            transition: all 0.1s;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        
+        .code-block:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 rgba(0,0,0,0);
+        }
+
+        .bg-up { background-color: #3b82f6; border: 2px solid #60a5fa; }
+        .bg-down { background-color: #a855f7; border: 2px solid #c084fc; }
+        .bg-left { background-color: #eab308; border: 2px solid #fef08a; }
+        .bg-right { background-color: #ef4444; border: 2px solid #f87171; }
+
+        /* The Sequence Tray */
+        #sequence-tray {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding: 10px;
+            min-height: 72px;
+            scroll-behavior: smooth;
+        }
+
+        #sequence-tray::-webkit-scrollbar { height: 6px; }
+        #sequence-tray::-webkit-scrollbar-track { background: transparent; }
+        #sequence-tray::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+
+        .tray-block {
+            animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        
+        .tray-block.active-exec {
+            transform: scale(1.15) translateY(-4px);
+            box-shadow: 0 0 15px rgba(255,255,255,0.8);
+            border-color: white;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* Modals */
+        #level-modal {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(8px);
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen items-center py-4 relative">
+
+    <!-- Header -->
+    <div class="w-full max-w-md px-4 flex justify-between items-center mb-6 glass rounded-2xl py-3 shadow-lg mx-4">
+        <div>
+            <h1 class="text-2xl font-black tracking-wide text-emerald-400 drop-shadow-md">
+                ROBOBUG 🐞
+            </h1>
+            <p class="text-xs font-bold text-emerald-200/70 tracking-widest uppercase">Logic Explorer</p>
+        </div>
+        <div class="flex flex-col items-end">
+            <span class="text-xl font-black text-white bg-slate-800/80 px-4 py-1.5 rounded-xl border border-white/10" id="level-display">
+                Level 1
+            </span>
+        </div>
+    </div>
+
+    <!-- The Game Grid -->
+    <div id="grid-container" class="mb-6">
+        <div id="grid-cells"></div>
+        <div id="bug">🐞</div>
+    </div>
+
+    <!-- Code Sequence Tray -->
+    <div class="w-full max-w-md px-4 mb-4">
+        <div class="flex justify-between items-end mb-2 px-1">
+            <span class="font-bold text-sm text-slate-300 uppercase tracking-wider">Your Code:</span>
+            <span id="block-counter" class="font-bold text-xs text-slate-400">0 / 12 Blocks</span>
+        </div>
+        <div class="glass rounded-2xl border-2 border-slate-600/50 w-full relative">
+            <div id="sequence-tray" class="w-full h-full flex items-center justify-start">
+                <!-- Blocks go here -->
+                <p id="empty-tray-text" class="text-slate-500 font-bold text-sm w-full text-center">Tap arrows to add code!</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Controls / Coding Buttons -->
+    <div class="w-full max-w-md px-4 flex flex-col gap-4">
+        <!-- Directional Pads -->
+        <div class="flex justify-center gap-3">
+            <div class="code-block bg-up" onclick="addCommand('UP')">⬆️</div>
+            <div class="code-block bg-down" onclick="addCommand('DOWN')">⬇️</div>
+            <div class="code-block bg-left" onclick="addCommand('LEFT')">⬅️</div>
+            <div class="code-block bg-right" onclick="addCommand('RIGHT')">➡️</div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex justify-between gap-3 mt-2">
+            <button onclick="removeLastCommand()" id="btn-undo" class="flex-1 bg-slate-700 hover:bg-slate-600 border-b-4 border-slate-900 text-white font-black py-3 rounded-xl transition-all active:border-b-0 active:translate-y-1 flex items-center justify-center gap-2">
+                <span>🔙</span> UNDO
+            </button>
+            <button onclick="clearCode()" id="btn-clear" class="flex-1 bg-rose-600 hover:bg-rose-500 border-b-4 border-rose-800 text-white font-black py-3 rounded-xl transition-all active:border-b-0 active:translate-y-1 flex items-center justify-center gap-2">
+                <span>🗑️</span> CLEAR
+            </button>
+            <button onclick="runCode()" id="btn-run" class="flex-[1.5] bg-emerald-500 hover:bg-emerald-400 border-b-4 border-emerald-700 text-white font-black py-3 rounded-xl transition-all active:border-b-0 active:translate-y-1 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20">
+                <span>▶️</span> RUN CODE
+            </button>
+        </div>
+    </div>
+
+    <!-- Messages & Modals -->
+    <div id="message-toast" class="fixed top-24 bg-rose-500 text-white font-bold px-6 py-2 rounded-full shadow-lg transform -translate-y-20 opacity-0 transition-all duration-300 z-50 pointer-events-none">
+        Oops! You hit a wall!
+    </div>
+
+    <div id="level-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 transition-opacity duration-300">
+        <div class="bg-white border-4 border-emerald-400 rounded-[2rem] p-8 max-w-sm w-full text-center shadow-2xl transform transition-transform duration-300" id="modal-content">
+            <div class="text-6xl mb-4">🌟</div>
+            <h2 id="modal-title" class="text-4xl font-extrabold mb-2 text-emerald-500">Great Code!</h2>
+            <p id="modal-desc" class="text-slate-600 font-bold mb-8 text-lg">The RoboBug reached the flower safely!</p>
+            <button id="next-level-btn" onclick="startLevel()" class="w-full bg-gradient-to-b from-emerald-400 to-emerald-500 text-white font-black py-4 px-6 rounded-2xl transition-all text-xl border-b-4 border-emerald-600 active:border-b-0 active:translate-y-1 shadow-lg">
+                NEXT LEVEL 🚀
+            </button>
+        </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(10px);">
+        <div class="bg-white border-4 border-emerald-400 rounded-[2rem] p-8 max-w-sm w-full text-center shadow-2xl">
+            <h1 class="text-4xl font-black text-emerald-500 mb-2">ROBOBUG</h1>
+            <p class="text-emerald-700 font-bold mb-6 text-sm uppercase tracking-widest">Logic Explorer</p>
+            
+            <div class="bg-slate-50 border-2 border-slate-100 rounded-2xl p-4 mb-6 text-left shadow-inner">
+                <p class="text-slate-700 font-bold mb-3 text-center">How to play:</p>
+                <div class="flex items-center gap-3 mb-2">
+                    <span class="text-2xl">🐞</span>
+                    <span class="text-sm font-semibold text-slate-600">Guide the Bug to the Flower.</span>
+                </div>
+                <div class="flex items-center gap-3 mb-2">
+                    <span class="text-2xl">🪨</span>
+                    <span class="text-sm font-semibold text-slate-600">Don't bump into rocks!</span>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span class="text-xl px-1">⬆️⬇️</span>
+                    <span class="text-sm font-semibold text-slate-600">Give it a sequence of instructions.</span>
+                </div>
+            </div>
+
+            <button onclick="startGameInit()" class="w-full bg-gradient-to-b from-emerald-400 to-emerald-500 text-white font-black py-4 px-6 rounded-2xl transition-all text-2xl border-b-4 border-emerald-600 active:border-b-0 active:translate-y-1 shadow-lg">
+                PLAY NOW ▶️
+            </button>
+        </div>
+    </div>
+
+<script>
+// =============================================
+// GAME LEVELS & DATA
+// =============================================
+const levels = [
+    { cols: 4, rows: 4, start: [0,0], target: [3,0], rocks: [] }, // Lvl 1: Just go right
+    { cols: 4, rows: 4, start: [0,0], target: [3,3], rocks: [[1,0], [2,0], [3,0]] }, // Lvl 2: Down then right
+    { cols: 5, rows: 5, start: [0,4], target: [4,0], rocks: [[1,4], [1,3], [1,2], [3,1], [3,2], [3,0]] }, // Lvl 3: Zig Zag
+    { cols: 5, rows: 5, start: [2,2], target: [0,0], rocks: [[1,2], [2,1], [2,3], [1,1]] }, // Lvl 4: Escape box (Fixed trap!)
+    { cols: 6, rows: 6, start: [0,5], target: [5,5], rocks: [[1,5],[1,4],[1,3],[3,5],[3,4],[3,3],[5,4],[5,3],[5,2]] }, // Lvl 5: Up and Down
+    { cols: 6, rows: 6, start: [0,0], target: [5,5], rocks: [[1,1],[2,2],[3,3],[4,4],[1,0],[2,1],[3,2],[4,3],[5,4]] }, // Lvl 6: Diagonal stairs
+    { cols: 6, rows: 6, start: [5,0], target: [0,5], rocks: [[4,0],[4,1],[4,2],[2,5],[2,4],[2,3],[0,1],[1,1]] } // Lvl 7: Maze
+];
+
+// =============================================
+// GAME STATE
+// =============================================
+let currentLevelIndex = 0;
+let codeSequence = [];
+let maxBlocks = 15;
+let isExecuting = false;
+let bugPos = [0,0];
+
+// =============================================
+// AUDIO SYNTHESIZER
+// =============================================
+let audioCtx;
+function initAudio() {
+    if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playTone(freq, type, duration, vol) {
+    if(!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + duration);
+}
+
+const sounds = {
+    click: () => playTone(600, 'triangle', 0.05, 0.1),
+    remove: () => playTone(300, 'triangle', 0.05, 0.1),
+    move: () => {
+        playTone(400, 'sine', 0.1, 0.1);
+        setTimeout(() => playTone(600, 'sine', 0.1, 0.1), 100);
+    },
+    error: () => {
+        playTone(150, 'sawtooth', 0.2, 0.2);
+        setTimeout(() => playTone(120, 'sawtooth', 0.3, 0.2), 150);
+    },
+    win: () => {
+        playTone(523.25, 'sine', 0.15, 0.2); // C5
+        setTimeout(() => playTone(659.25, 'sine', 0.15, 0.2), 150); // E5
+        setTimeout(() => playTone(783.99, 'sine', 0.15, 0.2), 300); // G5
+        setTimeout(() => playTone(1046.50, 'sine', 0.4, 0.2), 450); // C6
+    }
+};
+
+// =============================================
+// DOM ELEMENTS
+// =============================================
+const gridCellsEl = document.getElementById("grid-cells");
+const bugEl = document.getElementById("bug");
+const sequenceTrayEl = document.getElementById("sequence-tray");
+const emptyTrayText = document.getElementById("empty-tray-text");
+const blockCounterEl = document.getElementById("block-counter");
+const levelModal = document.getElementById("level-modal");
+const levelDisplay = document.getElementById("level-display");
+const toastEl = document.getElementById("message-toast");
+
+// =============================================
+// INITIALIZATION
+// =============================================
+function startGameInit() {
+    initAudio();
+    document.getElementById('start-overlay').classList.add('hidden');
+    currentLevelIndex = 0;
+    startLevel();
+}
+
+function startLevel() {
+    levelModal.classList.add('opacity-0', 'pointer-events-none');
+    setTimeout(() => { levelModal.classList.add('hidden'); }, 300);
+    
+    if (currentLevelIndex >= levels.length) {
+        // Game Completed!
+        showToast("🏆 YOU BEAT ALL LEVELS! Restarting...", 3000);
+        currentLevelIndex = 0;
+    }
+    
+    const lvl = levels[currentLevelIndex];
+    levelDisplay.textContent = `Level ${currentLevelIndex + 1}`;
+    
+    // Clear code
+    clearCode(false);
+    
+    // Setup Grid dimensions
+    gridCellsEl.style.gridTemplateColumns = `repeat(${lvl.cols}, 1fr)`;
+    gridCellsEl.style.gridTemplateRows = `repeat(${lvl.rows}, 1fr)`;
+    gridCellsEl.innerHTML = "";
+    
+    // Set Bug Size dynamically based on grid
+    bugEl.style.width = `${100 / lvl.cols}%`;
+    bugEl.style.height = `${100 / lvl.rows}%`;
+    
+    // Populate Cells
+    for(let y = 0; y < lvl.rows; y++) {
+        for(let x = 0; x < lvl.cols; x++) {
+            let cell = document.createElement("div");
+            cell.className = "grid-cell";
+            cell.id = `cell-${x}-${y}`;
+            
+            // Check if it's a rock
+            if (lvl.rocks.some(r => r[0] === x && r[1] === y)) {
+                cell.innerHTML = "🪨";
+                cell.style.background = "rgba(0,0,0,0.2)";
+            } 
+            // Check if target
+            else if (lvl.target[0] === x && lvl.target[1] === y) {
+                cell.innerHTML = "🌻";
+                cell.style.background = "rgba(253, 224, 71, 0.2)";
+                cell.style.boxShadow = "inset 0 0 15px rgba(253, 224, 71, 0.4)";
+                cell.classList.add("target-pulse");
+            }
+            
+            gridCellsEl.appendChild(cell);
+        }
+    }
+    
+    // Reset Bug Position
+    bugPos = [...lvl.start];
+    updateBugPosition();
+}
+
+function updateBugPosition() {
+    // Translating based on percentage of its own width/height works perfectly 
+    // because bug width = container width / cols.
+    bugEl.style.transform = `translate(${bugPos[0] * 100}%, ${bugPos[1] * 100}%)`;
+}
+
+// =============================================
+// CODING INTERFACE
+// =============================================
+function addCommand(direction) {
+    if (isExecuting) return;
+    initAudio();
+    
+    if (codeSequence.length >= maxBlocks) {
+        showToast("Code memory full! Max 15 blocks.");
+        return;
+    }
+    
+    codeSequence.push(direction);
+    sounds.click();
+    renderTray();
+}
+
+function removeLastCommand() {
+    if (isExecuting || codeSequence.length === 0) return;
+    initAudio();
+    codeSequence.pop();
+    sounds.remove();
+    renderTray();
+}
+
+function clearCode(playSound = true) {
+    if (isExecuting) return;
+    if(playSound) { initAudio(); sounds.remove(); }
+    codeSequence = [];
+    renderTray();
+    
+    // Reset bug visually to start just in case it was left somewhere after an error
+    if(levels[currentLevelIndex]) {
+        bugPos = [...levels[currentLevelIndex].start];
+        updateBugPosition();
+    }
+}
+
+function renderTray() {
+    sequenceTrayEl.innerHTML = "";
+    blockCounterEl.textContent = `${codeSequence.length} / ${maxBlocks} Blocks`;
+    
+    if (codeSequence.length === 0) {
+        sequenceTrayEl.appendChild(emptyTrayText);
+        return;
+    }
+    
+    codeSequence.forEach((cmd, idx) => {
+        let block = document.createElement("div");
+        block.className = `code-block tray-block`;
+        block.id = `tray-block-${idx}`;
+        
+        switch(cmd) {
+            case 'UP': block.classList.add('bg-up'); block.innerText = '⬆️'; break;
+            case 'DOWN': block.classList.add('bg-down'); block.innerText = '⬇️'; break;
+            case 'LEFT': block.classList.add('bg-left'); block.innerText = '⬅️'; break;
+            case 'RIGHT': block.classList.add('bg-right'); block.innerText = '➡️'; break;
+        }
+        
+        sequenceTrayEl.appendChild(block);
+    });
+    
+    // Auto-scroll to end
+    sequenceTrayEl.scrollLeft = sequenceTrayEl.scrollWidth;
+}
+
+// =============================================
+// EXECUTION LOGIC
+// =============================================
+function delay(ms) { return new Promise(res => setTimeout(res, ms)); }
+
+function showToast(msg, duration = 2000) {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('opacity-0', '-translate-y-20');
+    toastEl.classList.add('opacity-100', 'translate-y-0');
+    setTimeout(() => {
+        toastEl.classList.add('opacity-0', '-translate-y-20');
+        toastEl.classList.remove('opacity-100', 'translate-y-0');
+    }, duration);
+}
+
+async function runCode() {
+    if (isExecuting || codeSequence.length === 0) return;
+    initAudio();
+    isExecuting = true;
+    
+    // Reset to start before running
+    const lvl = levels[currentLevelIndex];
+    bugPos = [...lvl.start];
+    updateBugPosition();
+    await delay(300); // short pause before start
+    
+    let crashed = false;
+    bugEl.classList.add('bug-running');
+    
+    // Execute blocks
+    for (let i = 0; i < codeSequence.length; i++) {
+        let cmd = codeSequence[i];
+        
+        // Highlight active block
+        document.querySelectorAll('.tray-block').forEach(b => b.classList.remove('active-exec'));
+        let activeBlock = document.getElementById(`tray-block-${i}`);
+        if(activeBlock) {
+            activeBlock.classList.add('active-exec');
+            // ensure it's visible in scrolling tray
+            activeBlock.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+        }
+        
+        // Calculate intended next position
+        let nextX = bugPos[0];
+        let nextY = bugPos[1];
+        
+        if (cmd === 'UP') nextY--;
+        if (cmd === 'DOWN') nextY++;
+        if (cmd === 'LEFT') nextX--;
+        if (cmd === 'RIGHT') nextX++;
+        
+        // Collision Detection - Walls
+        if (nextX < 0 || nextX >= lvl.cols || nextY < 0 || nextY >= lvl.rows) {
+            crashed = true;
+            showToast("Crash! You hit the edge of the garden.");
+            break;
+        }
+        
+        // Collision Detection - Rocks
+        if (lvl.rocks.some(r => r[0] === nextX && r[1] === nextY)) {
+            crashed = true;
+            showToast("Ouch! The bug bumped into a rock 🪨.");
+            break;
+        }
+        
+        // Valid Move
+        bugPos = [nextX, nextY];
+        updateBugPosition();
+        sounds.move();
+        
+        await delay(500); // wait for animation
+    }
+    
+    bugEl.classList.remove('bug-running');
+    document.querySelectorAll('.tray-block').forEach(b => b.classList.remove('active-exec'));
+    
+    if (crashed) {
+        sounds.error();
+        // Shake the grid to indicate failure
+        document.getElementById('grid-container').classList.add('crash-shake');
+        setTimeout(() => document.getElementById('grid-container').classList.remove('crash-shake'), 400);
+        
+        await delay(1000);
+        // Reset bug position
+        bugPos = [...lvl.start];
+        updateBugPosition();
+    } else {
+        // Did we reach the target?
+        if (bugPos[0] === lvl.target[0] && bugPos[1] === lvl.target[1]) {
+            // WIN!
+            sounds.win();
+            // Win dance
+            bugEl.style.transform += " scale(1.3) rotate(360deg)";
+            await delay(1000);
+            
+            // Show Success Modal
+            levelModal.classList.remove('hidden');
+            // small delay to allow display:flex to apply before animating opacity
+            setTimeout(() => {
+                levelModal.classList.remove('opacity-0', 'pointer-events-none');
+            }, 10);
+            
+            currentLevelIndex++;
+        } else {
+            // Reached end of code but not at target
+            sounds.error();
+            showToast("Code finished, but didn't reach the flower! 🤔");
+            await delay(1500);
+            // Reset bug position
+            bugPos = [...lvl.start];
+            updateBugPosition();
+        }
+    }
+    
+    isExecuting = false;
+}
+
+</script>
+</body>
+</html>
